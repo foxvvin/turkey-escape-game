@@ -371,7 +371,18 @@ export function createWorld(random) {
             if (busy) state.throwTimer = 0.5;
             else startThrow('high');
           } else {
-            startThrow('low');
+            // A low knife is jumped over — but the jump it forces lands the
+            // turkey ~0.73s later, and if an obstacle is sitting in that
+            // landing zone the player is made to land on it through no fault
+            // of their own. So, like the high knife's clear-road rule, a low
+            // knife waits when the landing zone is busy. The landing is
+            // ~1.18s after this decision (0.45s wind-up + 0.73s in the air),
+            // so the zone is read that far ahead, not at the jump itself.
+            const landNear = TURKEY_X + state.speed * 1.05;
+            const landFar = TURKEY_X + state.speed * 1.3;
+            const landingBusy = state.obstacles.some((o) => o.x < landFar && o.x + o.w > landNear);
+            if (landingBusy) state.throwTimer = 0.5;
+            else startThrow('low');
           }
         }
       }
