@@ -31,16 +31,28 @@ function autopilot(state) {
     if (k.active && k.x < tx + 60 && tx - k.x < 300 && (knife === null || k.x > knife.x)) knife = k;
   }
   // An obstacle close enough to jump is the first priority: jumping also clears knives.
-  // Tall obstacles need an earlier jump (the turkey must be high when it arrives).
-  const jumpAt = obstacle && obstacle.kind === 'oven' ? tx + 185 : tx + 150;
-  if (obstacle && obstacle.x < jumpAt) {
+  // The jump is timed so the obstacle crosses while the turkey is near the top
+  // of its arc: the trigger grows with speed (a faster world needs an earlier
+  // hop) and shrinks for wide obstacles (a haystack takes longer to cross).
+  // The turkey's jump peaks 0.367 s after take-off.
+  const triggerX = obstacle
+    ? Math.round(0.367 * state.speed + 276 - (obstacle.w + 50) / 2)
+    : 0;
+  // If an obstacle is about to need a jump, the jump for it also clears a
+  // knife: wait for the obstacle's trigger instead of hopping for the knife
+  // and landing on the obstacle.
+  const obstacleSoon = obstacle && obstacle.x < triggerX + 140;
+  if (obstacle && obstacle.x < triggerX) {
     if (obstacle.kind === 'haystack' && state.farmerGap < 100 && obstacle.x < tx + 130) {
       return { jump: false, duck: true };
     }
     return { jump: true, duck: false };
   }
+  // A high knife must be ducked under: never wait on one, or it hits a
+  // turkey standing on the ground.
+  if (knife && knife.kind === 'high' && tx - knife.x < 280) return { jump: false, duck: true };
+  if (obstacleSoon) return { jump: false, duck: false };
   if (knife) {
-    if (knife.kind === 'high' && tx - knife.x < 280) return { jump: false, duck: true };
     if (knife.kind === 'low' && tx - knife.x < 240) return { jump: true, duck: false };
   }
   return { jump: false, duck: false };
@@ -55,6 +67,16 @@ function runFor(world, seconds, pilot) {
   }
 }
 
+/** Run the autopilot until `stop(state)` is true, or `maxSeconds` pass. */
+function runUntil(world, maxSeconds, stop) {
+  const steps = Math.floor(maxSeconds / SAMPLE);
+  for (let i = 0; i < steps; i += 1) {
+    const events = world.step(SAMPLE, autopilot(world.state), false);
+    if (events & EVENT_OVER) break;
+    if (stop(world.state)) break;
+  }
+}
+
 function runAttract(world, seconds) {
   const steps = Math.floor(seconds / SAMPLE);
   for (let i = 0; i < steps; i += 1) world.step(SAMPLE, { jump: false, duck: false }, true);
@@ -63,6 +85,9 @@ function runAttract(world, seconds) {
 /**
  * Set `world` to the named scene and return the screen to draw over it and the
  * best score to show. Names: title, play, kitchen, caught, escaped.
+ * The play scene is staged on a knife in flight (the farmer's carving knife,
+ * mid-throw, is one of the game's signatures and belongs in the screenshots);
+ * the kitchen scene is staged on an oven on screen for the same reason.
  */
 export function stageShot(name, world) {
   world.reset();
@@ -70,8 +95,26 @@ export function stageShot(name, world) {
     runAttract(world, TITLE_SECONDS);
     return { screen: SCREEN_TITLE, best: 0 };
   }
+  if (name === 'play') {
+    // A knife in flight close to the turkey, after the run has got going:
+    // the farmer's carving knife, mid-throw, is one of the game's signatures
+    // and belongs in the screenshots. (The wind-up alone stops the run too
+    // early, before any knife is in the air.)
+    runUntil(world, 40, (s) => s.time > 8 && s.knives.some((k) => k.active && k.x > 180 && k.x < 280));
+    if (!world.state.knives.some((k) => k.active)) {
+      runFor(world, PLAY_SECONDS, true);
+    }
+    const over = world.state.over;
+    return { screen: over ? (world.state.escaped ? SCREEN_ESCAPED : SCREEN_OVER) : SCREEN_PLAY, best: world.state.score };
+  }
   if (name === 'kitchen') {
-    runFor(world, KITCHEN_SECONDS, true);
+    // An oven well inside the frame, the turkey running at it, in the kitchen.
+    runUntil(world, 60, (s) => s.stage.name === 'Kitchen'
+      && s.obstacles.some((o) => o.kind === 'oven' && o.x > 500 && o.x < 800));
+    if (world.state.stage.name !== 'Kitchen'
+      || !world.state.obstacles.some((o) => o.kind === 'oven' && o.x > 500 && o.x < 800)) {
+      runFor(world, KITCHEN_SECONDS, true);
+    }
     const over = world.state.over;
     return { screen: over ? (world.state.escaped ? SCREEN_ESCAPED : SCREEN_OVER) : SCREEN_PLAY, best: world.state.score };
   }

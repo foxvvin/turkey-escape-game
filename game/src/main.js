@@ -100,7 +100,11 @@ function runGame() {
       return;
     }
     const jump = input.takeJump();
+    const wasGround = world.state.turkey.onGround;
     const events = world.step(STEP, { jump, duck: input.isDucking() }, false);
+    const nowGround = world.state.turkey.onGround;
+    if (!wasGround && nowGround) audio.land();
+    else if (wasGround && !nowGround) audio.jump();
     if (events & EVENT_PICKUP) audio.pickup(false);
     if (events & EVENT_HIDE) audio.hide();
     if (events & EVENT_SPOTTED) audio.spotted();

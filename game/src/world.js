@@ -15,15 +15,16 @@ export const EVENT_SPOTTED = 16;
 export const EVENT_HIDE = 32;
 
 const OBSTACLE = {
-  fence: { w: 30, h: 70 },
-  bale: { w: 64, h: 58 },
-  oven: { w: 84, h: 100 },
-  haystack: { w: 96, h: 72 },
+  // h is the drawn height; ch is the collision height. The bale and the
+  // haystack are round-topped, so their collision is a little lower than the
+  // picture — a jump that looks clear is clear.
+  fence: { w: 30, h: 70, ch: 70 },
+  bale: { w: 64, h: 58, ch: 52 },
+  oven: { w: 84, h: 100, ch: 100 },
+  haystack: { w: 96, h: 72, ch: 64 },
 };
 /** Knife flight heights (centre y): high is ducked under, low is jumped over. */
 const KNIFE_Y = { high: 572, low: 606 };
-/** How fast the farmer closes in on his own (px of gap per second). */
-const FARMER_DRIFT = 3.2;
 /** Gap the farmer gains back per corn cob / golden cob. */
 const CORN_PUSH = 9;
 const GOLDEN_PUSH = 18;
@@ -154,12 +155,12 @@ export function createWorld(random) {
       // A fence or bale with a corn arc over it: jump to clear, jump to collect.
       const kind = stage === 'Kitchen' && random.chance(0.45) ? 'oven' : random.pick(['fence', 'bale']);
       const def = OBSTACLE[kind];
-      state.obstacles.push({ kind, x, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind, x, w: def.w, h: def.h, ch: def.ch, passed: false });
       cornArc(x + def.w / 2, GROUND_Y - def.h - 96);
     } else if (roll < 0.48) {
       // A haystack: jump it, or duck into it and hide while the farmer loses the trail.
       const def = OBSTACLE.haystack;
-      state.obstacles.push({ kind: 'haystack', x, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind: 'haystack', x, w: def.w, h: def.h, ch: def.ch, passed: false });
       cornLine(x + def.w + 30, GROUND_Y - 30, 2);
     } else if (roll < 0.62) {
       // A plain corn line on the ground: the farmer hates it when you eat.
@@ -168,29 +169,29 @@ export function createWorld(random) {
       // Two fences close together: one jump clears both (they sit inside a
       // single jump's high window, so there is no impossible second hop).
       const def = OBSTACLE.fence;
-      state.obstacles.push({ kind: 'fence', x, w: def.w, h: def.h, passed: false });
-      state.obstacles.push({ kind: 'fence', x: x + 80, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind: 'fence', x, w: def.w, h: def.h, ch: def.ch, passed: false });
+      state.obstacles.push({ kind: 'fence', x: x + 80, w: def.w, h: def.h, ch: def.ch, passed: false });
       cornArc(x + def.w / 2, GROUND_Y - def.h - 96);
     } else if (roll < 0.84 && stage === 'Kitchen') {
       // The oven, tall and hot, with a golden cob over it for the brave.
       const def = OBSTACLE.oven;
-      state.obstacles.push({ kind: 'oven', x, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind: 'oven', x, w: def.w, h: def.h, ch: def.ch, passed: false });
       addCorn(x + def.w / 2, GROUND_Y - def.h - 110, true);
     } else if (roll < 0.92) {
       // A golden cob arc over a bale: worth the hop.
       const def = OBSTACLE.bale;
-      state.obstacles.push({ kind: 'bale', x, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind: 'bale', x, w: def.w, h: def.h, ch: def.ch, passed: false });
       addCorn(x + def.w / 2, GROUND_Y - def.h - 100, true);
     } else {
       // A hay bale to clear, nothing more.
       const def = OBSTACLE.bale;
-      state.obstacles.push({ kind: 'bale', x, w: def.w, h: def.h, passed: false });
+      state.obstacles.push({ kind: 'bale', x, w: def.w, h: def.h, ch: def.ch, passed: false });
     }
   }
 
-  function startThrow() {
+  function startThrow(kind) {
     state.throwPhase = 'windup';
-    state.throwKind = random.chance(0.5) ? 'high' : 'low';
+    state.throwKind = kind;
     state.throwT = FARMER.throwWindup;
   }
 
@@ -300,9 +301,11 @@ export function createWorld(random) {
     if (t.squash !== 0) t.squash *= Math.pow(0.001, dt);
     t.runPhase += dt * (state.speed / 40);
 
-    // --- the farmer: he gains on his own; corn pushes him back; hiding loses him.
+    // --- the farmer: he gains on his own, faster the further the turkey gets;
+    // corn pushes him back; hiding loses him.
     if (!attract) {
-      state.farmerGap -= FARMER_DRIFT * dt;
+      const drift = FARMER.driftBase + state.distanceM * FARMER.driftPerMetre;
+      state.farmerGap -= drift * dt;
       if (t.hidden) state.farmerGap += FARMER.hideBonusPerSec * dt;
       state.farmerGap = Math.min(170, state.farmerGap);
       if (state.farmerGap < 75 && state.spottedCooldown <= 0) {
@@ -342,16 +345,34 @@ export function createWorld(random) {
     // --- the farmer throws knives (not in attract mode).
     if (!attract) {
       if (state.throwPhase === 'windup') {
-        state.throwT -= dt;
+        // The wind-up only counts down while the turkey is on the ground.
+        // If the turkey hops an obstacle mid-wind-up, the farmer holds his
+        // throw until it lands — a knife that arrives while the player is
+        // descending from a jump is a hit they could never have dodged.
+        if (state.turkey.onGround) state.throwT -= dt;
         if (state.throwT <= 0) launchKnife();
       } else {
         state.throwTimer -= dt;
         if (state.throwTimer <= 0) {
-          // Fairness: never start a throw while the road ahead is busy — a knife
-          // arriving together with an obstacle would be an impossible choice.
-          const busy = state.obstacles.some((o) => o.x < TURKEY_X + 480 && o.x + o.w > TURKEY_X - 40);
-          if (busy) state.throwTimer = 0.5;
-          else startThrow();
+          // The farmer picks high or low first, because the fairness rules
+          // differ. A low knife is jumped over, and the same jump clears an
+          // obstacle too, so he throws it whenever the turkey is on the
+          // ground. A high knife must be ducked under, which the player
+          // cannot do while jumping an obstacle — so he only throws it when
+          // the road ahead is clear as well. Either way he never starts a
+          // throw while the turkey is airborne: the wind-up must find the
+          // player on the ground, able to react.
+          const kind = random.chance(0.5) ? 'high' : 'low';
+          if (!state.turkey.onGround) {
+            state.throwTimer = 0.5;
+          } else if (kind === 'high') {
+            const horizon = TURKEY_X + 1.0 * state.speed;
+            const busy = state.obstacles.some((o) => o.x < horizon && o.x + o.w > TURKEY_X - 40);
+            if (busy) state.throwTimer = 0.5;
+            else startThrow('high');
+          } else {
+            startThrow('low');
+          }
         }
       }
     }
@@ -384,7 +405,7 @@ export function createWorld(random) {
     for (const o of state.obstacles) {
       const ox0 = o.x;
       const ox1 = o.x + o.w;
-      const oy0 = GROUND_Y - o.h;
+      const oy0 = GROUND_Y - (o.ch ?? o.h);
       const oy1 = GROUND_Y;
       const overlaps = tx1 > ox0 && tx0 < ox1 && ty1 > oy0 && ty0 < oy1;
       if (!overlaps) continue;

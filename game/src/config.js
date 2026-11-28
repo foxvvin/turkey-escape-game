@@ -28,10 +28,17 @@ export const FARMER = {
   hitPenalty: 48,
   recoverPerSec: 5,
   hideBonusPerSec: 38,
-  /** px/s the farmer's thrown knife flies right. */
+  /** px/s the farmer's thrown knife flies right. Fast enough that it is past
+   *  the turkey quickly once dodged: a slow knife lingers across the turkey
+   *  and punishes a jump that was timed right. The wind-up telegraphs high
+   *  or low, so the player still gets a fair chance to duck or jump. */
   knifeSpeed: 520,
   /** Seconds of wind-up (arm raised, "!" shown) before a knife leaves his hand. */
   throwWindup: 0.45,
+  /** px/s the farmer closes in on his own at 0m; it grows with distance so the
+   *  chase bites harder the closer the turkey gets to the kitchen. */
+  driftBase: 3.2,
+  driftPerMetre: 0.018,
 };
 
 /** Stage boundaries in metres: farmyard, barn, kitchen. */

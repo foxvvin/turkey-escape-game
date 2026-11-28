@@ -374,27 +374,52 @@ export function createRenderer(canvas) {
       ctx.stroke();
     }
     // Front arm: raised with a knife while winding up, pumping while running.
+    // The wind-up telegraphs the throw's height, so the player can choose:
+    // a high throw is cocked up over the shoulder, a low throw is cocked back
+    // low at the hip. High is ducked under, low is jumped over.
     ctx.strokeStyle = '#e8b48a';
     ctx.lineWidth = 6;
     if (winding) {
-      ctx.beginPath();
-      ctx.moveTo(12, -64);
-      ctx.lineTo(34, -92);
-      ctx.stroke();
-      // The knife in his hand.
-      ctx.save();
-      ctx.translate(38, -96);
-      ctx.rotate(-0.7);
-      ctx.fillStyle = '#d7d7d7';
-      ctx.beginPath();
-      ctx.moveTo(0, -4);
-      ctx.lineTo(26, 0);
-      ctx.lineTo(0, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#2b2b2b';
-      ctx.fillRect(-10, -4, 10, 8);
-      ctx.restore();
+      const high = s.throwKind === 'high';
+      if (high) {
+        ctx.beginPath();
+        ctx.moveTo(12, -64);
+        ctx.lineTo(34, -92);
+        ctx.stroke();
+        // The knife in his hand, held high.
+        ctx.save();
+        ctx.translate(38, -96);
+        ctx.rotate(-0.7);
+        ctx.fillStyle = '#d7d7d7';
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.lineTo(26, 0);
+        ctx.lineTo(0, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#2b2b2b';
+        ctx.fillRect(-10, -4, 10, 8);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(12, -64);
+        ctx.lineTo(-14, -38);
+        ctx.stroke();
+        // The knife in his hand, cocked low behind him.
+        ctx.save();
+        ctx.translate(-20, -36);
+        ctx.rotate(0.9);
+        ctx.fillStyle = '#d7d7d7';
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.lineTo(26, 0);
+        ctx.lineTo(0, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#2b2b2b';
+        ctx.fillRect(-10, -4, 10, 8);
+        ctx.restore();
+      }
       // The "!" telegraph.
       ctx.fillStyle = '#d64541';
       ctx.font = 'bold 30px sans-serif';
@@ -665,10 +690,11 @@ export function createRenderer(canvas) {
       ctx.font = 'bold 15px sans-serif';
       ctx.fillText("HE'S CLOSE!", VIEW.width - 168, 72);
     }
-    // Mute state, clear of the score box.
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    // Mute state, in a pill of its own so it reads on any backdrop.
+    pill(18, 82, 118, 28);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '13px sans-serif';
-    ctx.fillText(muted ? 'M: sound off' : 'M: sound on', 34, 118);
+    ctx.fillText(muted ? 'M: sound off' : 'M: sound on', 30, 97);
     // Controls hint, early in a run.
     if (s.distanceM < 60) {
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
